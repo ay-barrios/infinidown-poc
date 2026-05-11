@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PDSCN Network Monitoring</title>
+<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; background: #050c12; overflow: hidden; }
+  #map { width: 100vw; height: 100vh; }
+
+  #hud {
+    position: absolute; top: 20px; left: 20px;
+    background: rgba(5,16,24,0.88);
+    border: 1px solid rgba(0,220,130,0.2);
+    border-radius: 6px; padding: 14px 18px;
+    font-family: 'Roboto Mono', monospace;
+    color: #a8c8b8; min-width: 220px;
+    backdrop-filter: blur(6px); z-index: 10;
+  }
+  .hud-title {
+    font-size: 10px; letter-spacing: 3px; color: #3dffa0;
+    text-transform: uppercase; margin-bottom: 10px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .live-dot {
+    width: 7px; height: 7px; background: #3dffa0; border-radius: 50%;
+    animation: blink 1.2s ease-in-out infinite; flex-shrink: 0;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.15} }
+  .hud-row {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; padding: 4px 0;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+  }
+  .hud-row:last-child { border-bottom: none; }
+  .hud-label { color: #5c8a72; }
+  .hud-val { font-weight: 700; font-size: 14px; }
+  .hud-val.up { color: #3dffa0; }
+  .hud-val.down { color: #ff4060; }
+  .hud-val.total { color: #7ec8ff; }
+  .hud-divider { border-top: 1px solid rgba(255,255,255,0.07); margin: 8px 0; }
+  #last-refresh { font-size: 10px; color: #3a5e4a; margin-top: 8px; }
+
+  .maplibregl-popup-content {
+    background: rgba(5,16,24,0.97) !important;
+    border: 1px solid rgba(0,220,130,0.22) !important;
+    border-radius: 6px !important; padding: 0 !important;
+    font-family: 'Roboto Mono', monospace !important;
+    color: #a8c8b8 !important; min-width: 210px;
+    box-shadow: 0 4px 24px rgba(0,0,0,0.8) !important;
+  }
+  .maplibregl-popup-tip { display: none !important; }
+  .maplibregl-popup-close-button {
+    color: #3a6e54 !important; font-size: 18px !important;
+    padding: 6px 10px !important; line-height: 1 !important;
+    font-family: 'Roboto Mono', monospace !important;
+  }
+  .popup-inner { padding: 14px 16px; }
+  .popup-header {
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 10px; padding-bottom: 8px;
+    border-bottom: 1px solid rgba(255,255,255,0.07);
+  }
+  .popup-status-badge {
+    font-size: 9px; letter-spacing: 2px; padding: 2px 7px;
+    border-radius: 3px; font-weight: 700; white-space: nowrap;
+  }
+  .popup-status-badge.up   { background: rgba(0,255,140,0.1); color: #3dffa0; border: 1px solid rgba(0,255,140,0.3); }
+  .popup-status-badge.down { background: rgba(255,48,80,0.1);  color: #ff5070; border: 1px solid rgba(255,48,80,0.3); }
+  .popup-name { font-size: 12px; font-weight: 700; color: #d0eedd; flex: 1; }
+  .popup-row { display: flex; justify-content: space-between; align-items: center; font-size: 11px; padding: 3px 0; }
+  .popup-key  { color: #4a7a60; }
+  .popup-val  { color: #8ecfb0; text-align: right; }
+  .popup-val.ok   { color: #3dffa0; }
+  .popup-val.warn { color: #ff5070; }
+
+  #legend {
+    position: absolute; bottom: 28px; left: 20px;
+    background: rgba(5,16,24,0.85);
+    border: 1px solid rgba(0,220,130,0.15);
+    border-radius: 6px; padding: 10px 14px;
+    font-family: 'Roboto Mono', monospace;
+    font-size: 11px; color: #5c8a72; z-index: 10;
+    backdrop-filter: blur(4px);
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+  .legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .legend-dot.up   { background: #00ff8c; box-shadow: 0 0 5px #00ff8c; }
+  .legend-dot.down { background: #ff3050; box-shadow: 0 0 5px #ff3050; }
+
+  #scanline {
+    position: fixed; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(to bottom,transparent 0px,transparent 3px,rgba(0,0,0,0.04) 3px,rgba(0,0,0,0.04) 4px);
+    z-index: 5;
+  }
+  .maplibregl-ctrl-attrib { background: rgba(5,16,24,0.7) !important; }
+  .maplibregl-ctrl-attrib a { color: #2a6a48 !important; }
+  .maplibregl-ctrl-attrib-inner { color: #2a4a38 !important; font-size: 10px !important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="scanline"></div>
+
+<div id="hud">
+  <div class="hud-title"><span class="live-dot"></span> Network Monitor</div>
+  <div class="hud-row"><span class="hud-label">TOTAL SITES</span><span class="hud-val total">9</span></div>
+  <div class="hud-row"><span class="hud-label">OPERATIONAL</span><span class="hud-val up">7</span></div>
+  <div class="hud-row"><span class="hud-label">OFFLINE</span><span class="hud-val down">2</span></div>
+  <div class="hud-divider"></div>
+  <div class="hud-row"><span class="hud-label">UPTIME AVG</span><span class="hud-val up">94.2%</span></div>
+  <div id="last-refresh">LAST REFRESH: <span id="refresh-time"></span></div>
+</div>
+
+<div id="legend">
+  <div class="legend-item"><span class="legend-dot up"></span> Site operational</div>
+  <div class="legend-item"><span class="legend-dot down"></span> Site offline</div>
+</div>
+
+<script>
+const sites = [
+  { id:1, name:"Pinamalayan POI", lat:13.03378,  lng:121.48991,  status:"up",   ip:"192.168.10.1", uptime:99.1, ping:12,   lastCheck:"00:34s ago", iface:"GigE0/0/1", loc:"Oriental Mindoro" },
+  { id:2, name:"Bulan POI",       lat:12.65912,  lng:123.87502,  status:"down", ip:"192.168.11.1", uptime:61.3, ping:null, lastCheck:"02:14m ago", iface:"GigE0/0/2", loc:"Sorsogon" },
+  { id:3, name:"Boracay POI",     lat:11.993278, lng:121.923158, status:"up",   ip:"192.168.12.1", uptime:97.8, ping:9,    lastCheck:"00:18s ago", iface:"GigE0/0/3", loc:"Aklan" },
+  { id:4, name:"Caticlan POI",    lat:11.93331,  lng:121.954626, status:"up",   ip:"192.168.13.1", uptime:98.5, ping:11,   lastCheck:"00:22s ago", iface:"GigE0/0/4", loc:"Aklan" },
+  { id:5, name:"Palanas POI",     lat:12.144942, lng:123.924367, status:"up",   ip:"192.168.14.1", uptime:95.4, ping:18,   lastCheck:"00:41s ago", iface:"GigE0/0/5", loc:"Masbate" },
+  { id:6, name:"Placer POI",      lat:11.872861, lng:123.91655,  status:"down", ip:"192.168.15.1", uptime:44.7, ping:null, lastCheck:"05:03m ago", iface:"GigE0/0/6", loc:"Masbate" },
+  { id:7, name:"Iloilo POI",      lat:10.746411, lng:122.556261, status:"up",   ip:"192.168.16.1", uptime:99.7, ping:6,    lastCheck:"00:09s ago", iface:"GigE0/0/7", loc:"Iloilo" },
+  { id:8, name:"Bacolod POI",     lat:10.68719,  lng:122.95387,  status:"up",   ip:"192.168.17.1", uptime:98.2, ping:8,    lastCheck:"00:15s ago", iface:"GigE0/0/8", loc:"Negros Occ." },
+  { id:9, name:"Surigao POI",     lat:9.772339,  lng:125.478111, status:"up",   ip:"192.168.18.1", uptime:96.6, ping:22,   lastCheck:"00:52s ago", iface:"GigE0/0/9", loc:"Surigao del Norte" }
+];
+
+const siteMap = {};
+sites.forEach(s => siteMap[s.id] = s);
+
+function toGeoJSON(arr) {
+  return {
+    type:'FeatureCollection',
+    features: arr.map(s => ({
+      type:'Feature',
+      geometry:{ type:'Point', coordinates:[s.lng,s.lat] },
+      properties:{ id:s.id, status:s.status, name:s.name }
+    }))
+  };
+}
+
+const upSites   = sites.filter(s => s.status==='up');
+const downSites = sites.filter(s => s.status==='down');
+const allGeo    = toGeoJSON(sites);
+const upGeo     = toGeoJSON(upSites);
+const downGeo   = toGeoJSON(downSites);
+
+const map = new maplibregl.Map({
+  container:'map',
+  style:'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json',
+  center:[122.5,11.5], zoom:6.8
+});
+map.addControl(new maplibregl.NavigationControl({ showCompass:true }),'bottom-right');
+
+let popup = null;
+function showPopup(id, lngLat) {
+  const s = siteMap[id];
+  if (!s) return;
+  const up = s.status==='up', sc = up?'up':'down';
+  const html=`<div class="popup-inner">
+    <div class="popup-header">
+      <span class="popup-name">${s.name}</span>
+      <span class="popup-status-badge ${sc}">${up?'ONLINE':'OFFLINE'}</span>
+    </div>
+    <div class="popup-row"><span class="popup-key">ROUTER IP</span><span class="popup-val">${s.ip}</span></div>
+    <div class="popup-row"><span class="popup-key">INTERFACE</span><span class="popup-val">${s.iface}</span></div>
+    <div class="popup-row"><span class="popup-key">LOCATION</span><span class="popup-val">${s.loc}</span></div>
+    <div class="popup-row"><span class="popup-key">PING (ICMP)</span><span class="popup-val ${up?'ok':'warn'}">${up?s.ping+' ms':'no reply'}</span></div>
+    <div class="popup-row"><span class="popup-key">UPTIME</span><span class="popup-val ${s.uptime>80?'ok':'warn'}">${s.uptime.toFixed(1)}%</span></div>
+    <div class="popup-row"><span class="popup-key">LAST CHECK</span><span class="popup-val">${s.lastCheck}</span></div>
+  </div>`;
+  if (popup) popup.remove();
+  popup = new maplibregl.Popup({ closeButton:true, maxWidth:'240px', offset:16 })
+    .setLngLat(lngLat).setHTML(html).addTo(map);
+}
+
+map.on('load', () => {
+  map.addSource('up',   { type:'geojson', data:upGeo });
+  map.addSource('down', { type:'geojson', data:downGeo });
+  map.addSource('all',  { type:'geojson', data:allGeo });
+
+  // ── Pulse ring (expanding, soft) ──
+  map.addLayer({ id:'up-halo', type:'circle', source:'up', paint:{
+    'circle-radius': 13,
+    'circle-color': 'rgba(0,0,0,0)',
+    'circle-stroke-width': 1.5,
+    'circle-stroke-color': '#00ff8c',
+    'circle-stroke-opacity': 0
+  }});
+  map.addLayer({ id:'down-halo', type:'circle', source:'down', paint:{
+    'circle-radius': 13,
+    'circle-color': 'rgba(0,0,0,0)',
+    'circle-stroke-width': 1.5,
+    'circle-stroke-color': '#ff3050',
+    'circle-stroke-opacity': 0
+  }});
+
+  // ── Outer ring (fixed — replicates the bordered circle) ──
+  map.addLayer({ id:'up-ring', type:'circle', source:'up', paint:{
+    'circle-radius': 13,
+    'circle-color': 'rgba(0,255,140,0.10)',
+    'circle-stroke-width': 1.8,
+    'circle-stroke-color': '#00ff8c'
+  }});
+  map.addLayer({ id:'down-ring', type:'circle', source:'down', paint:{
+    'circle-radius': 13,
+    'circle-color': 'rgba(255,48,80,0.10)',
+    'circle-stroke-width': 1.8,
+    'circle-stroke-color': '#ff3050'
+  }});
+
+  // ── Inner dot ──
+  map.addLayer({ id:'up-dot', type:'circle', source:'up', paint:{
+    'circle-radius': 4.5,
+    'circle-color': '#00ff8c',
+    'circle-stroke-width': 1.5,
+    'circle-stroke-width': 0
+  }});
+  map.addLayer({ id:'down-dot', type:'circle', source:'down', paint:{
+    'circle-radius': 4.5,
+    'circle-color': '#ff3050',
+    'circle-stroke-width': 0
+  }});
+
+  // ── Soft pulse animation (expanding ring, gentle) ──
+  const start = performance.now();
+  function pulse(ts) {
+    const t = ts - start;
+    // Up: 2.2s cycle, ring expands from 13→22, opacity fades 0.55→0
+    const tU = (t % 2200) / 2200;
+    const eU = tU < 0.5 ? tU * 2 : 1 - (tU - 0.5) * 2; // ease in-out
+    map.setPaintProperty('up-halo', 'circle-radius', 13 + eU * 9);
+    map.setPaintProperty('up-halo', 'circle-stroke-opacity', 0.55 * (1 - tU));
+    // Down: same 2.2s cycle as up
+    const tD = (t % 2200) / 2200;
+    const eD = tD < 0.5 ? tD * 2 : 1 - (tD - 0.5) * 2;
+    map.setPaintProperty('down-halo', 'circle-radius', 13 + eD * 9);
+    map.setPaintProperty('down-halo', 'circle-stroke-opacity', 0.55 * (1 - tD));
+    requestAnimationFrame(pulse);
+  }
+  requestAnimationFrame(pulse);
+
+  // ── Labels ──
+  map.addLayer({ id:'labels', type:'symbol', source:'all', layout:{
+    'text-field': ['get','name'],
+    'text-size': 10,
+    'text-offset': [0, 1.8],
+    'text-anchor': 'top',
+    'text-font': ['Open Sans Regular'],
+    'text-allow-overlap': false
+  }, paint:{
+    'text-color': ['case',['==',['get','status'],'down'],'#ff8090','#7ecfa8'],
+    'text-halo-color': 'rgba(5,16,24,0.9)',
+    'text-halo-width': 1.5
+  }});
+
+  // ── Interaction ──
+  const clickable = ['up-dot','up-ring','down-dot','down-ring'];
+  clickable.forEach(id => {
+    map.on('mouseenter', id, () => map.getCanvas().style.cursor='pointer');
+    map.on('mouseleave', id, () => map.getCanvas().style.cursor='');
+    map.on('click', id, e => {
+      const f = e.features[0];
+      if (f) showPopup(f.properties.id, e.lngLat);
+    });
+  });
+});
+
+function tick() {
+  document.getElementById('refresh-time').textContent =
+    new Date().toLocaleTimeString('en-PH',{hour12:false,timeZone:'Asia/Manila'})+' PHT';
+}
+tick(); setInterval(tick,1000);
+</script>
+</body>
+</html>
