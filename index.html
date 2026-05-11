@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>PDSCN Network Monitoring</title>
+<title>PH Network Monitor</title>
 <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" />
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
@@ -231,19 +231,26 @@ map.on('load', () => {
     'circle-stroke-width': 0
   }});
 
-  // ── Soft pulse animation (expanding ring, gentle) ──
+  function zoomBase() {
+    const z = map.getZoom();
+    if (z <= 5) return 10;
+    if (z <= 7) return 10 + (z - 5) / 2 * 4;
+    if (z <= 9) return 14 + (z - 7) / 2 * 4;
+    return 18 + (z - 9) / 3 * 6;
+  }
+
+  // ── Soft pulse animation ──
   const start = performance.now();
   function pulse(ts) {
     const t = ts - start;
-    // Up: 2.2s cycle, ring expands from 13→22, opacity fades 0.55→0
+    const base = zoomBase();
     const tU = (t % 2200) / 2200;
-    const eU = tU < 0.5 ? tU * 2 : 1 - (tU - 0.5) * 2; // ease in-out
-    map.setPaintProperty('up-halo', 'circle-radius', 13 + eU * 9);
+    const eU = tU < 0.5 ? tU * 2 : 1 - (tU - 0.5) * 2;
+    map.setPaintProperty('up-halo', 'circle-radius', base + eU * 9);
     map.setPaintProperty('up-halo', 'circle-stroke-opacity', 0.55 * (1 - tU));
-    // Down: same 2.2s cycle as up
     const tD = (t % 2200) / 2200;
     const eD = tD < 0.5 ? tD * 2 : 1 - (tD - 0.5) * 2;
-    map.setPaintProperty('down-halo', 'circle-radius', 13 + eD * 9);
+    map.setPaintProperty('down-halo', 'circle-radius', base + eD * 9);
     map.setPaintProperty('down-halo', 'circle-stroke-opacity', 0.55 * (1 - tD));
     requestAnimationFrame(pulse);
   }
